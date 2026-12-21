@@ -48,6 +48,21 @@ function loadOpenApiSpec(): Record<string, unknown> | null {
   return null;
 }
 
+function resolveClientDistDir(): string | null {
+  const candidateDirs = [
+    path.resolve(__dirname, '../../client/dist'),
+    path.resolve(process.cwd(), 'client/dist'),
+    path.resolve(process.cwd(), '../client/dist'),
+  ];
+
+  for (const dir of candidateDirs) {
+    if (fs.existsSync(path.join(dir, 'index.html'))) {
+      return dir;
+    }
+  }
+  return null;
+}
+
 export function createApp(): Express {
   const app = express();
   const env = getEnv();
@@ -80,7 +95,9 @@ export function createApp(): Express {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
-          imgSrc: ["'self'", 'data:', 'https://www.frigga.cloud'],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https://www.frigga.cloud'],
+          fontSrc: ["'self'", 'data:'],
+          connectSrc: ["'self'"],
         },
       },
       crossOriginEmbedderPolicy: false,
@@ -90,13 +107,6 @@ export function createApp(): Express {
   app.use(cookieParser());
   app.use(express.json({ limit: '100kb' }));
   app.use(express.urlencoded({ extended: false, limit: '100kb' }));
-
-  app.get('/', (_req, res) => {
-    res.status(200).json({
-      success: true,
-      message: 'DevFlow API is running',
-    });
-  });
 
   app.get('/health', (_req, res) => {
     res.status(200).json({
@@ -164,6 +174,38 @@ export function createApp(): Express {
   app.use('/api/v1/projects/:projectId/analytics', createProjectAnalyticsRouter());
   app.use('/api/v1/activity', createWorkspaceActivityRouter());
   app.use('/api/v1/analytics', createWorkspaceAnalyticsRouter());
+
+  // Unknown API paths must always return JSON 404 rather than falling through to SPA HTML
+  app.use('/api', notFoundHandler);
+
+  const clientDistDir = env.NODE_ENV === 'production' ? resolveClientDistDir() : null;
+  if (clientDistDir) {
+    const indexHtmlPath = path.join(clientDistDir, 'index.html');
+    app.use(
+      express.static(clientDistDir, {
+        index: false,
+        maxAge: '1d',
+        setHeaders(res, filePath) {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      }),
+    );
+
+    // Production single-origin SPA fallback so React Router deep links work on reload
+    app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(indexHtmlPath);
+    });
+  } else {
+    app.get('/', (_req, res) => {
+      res.status(200).json({
+        success: true,
+        message: 'DevFlow API is running',
+      });
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

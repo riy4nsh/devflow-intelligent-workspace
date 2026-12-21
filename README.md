@@ -105,7 +105,7 @@ Screenshots captured directly from the running DevFlow workspace seeded with loc
 
 | Layer | Packages & Tools |
 | --- | --- |
-| **Frontend** | React 18, TypeScript 5.7, Vite 6, Tailwind CSS 3.4, React Router 6, TanStack Query 5, React Hook Form, Zod 4, `@dnd-kit`, Recharts, Lucide React |
+| **Frontend** | React 18, TypeScript 5.7, Vite 6, Tailwind CSS 3.4, React Router 7, TanStack Query 5, React Hook Form, Zod 4, `@dnd-kit`, Recharts, Lucide React |
 | **Backend** | Node.js 20+, Express 4.21, TypeScript 5.7, Mongoose 9.13, Zod 4.6, `jsonwebtoken`, `bcryptjs`, Helmet, `express-rate-limit`, Swagger UI |
 | **Database** | MongoDB Atlas (replica-set ACID transactions and compound indexes) |
 | **Testing** | Vitest 3, React Testing Library, MSW, Supertest, Playwright (Chromium), `mongodb-memory-server` |
@@ -148,6 +148,14 @@ Implemented in `shared/src/projectHealth.ts`, each project starts at `100` and d
 Status bands: **Healthy** (`75–100`), **At Risk** (`45–74`), **Critical** (`0–44`). Every health panel displays the underlying counts alongside the score.
 
 For collection indexes, transaction boundaries, and backend layering details, see [docs/architecture.md](docs/architecture.md).
+
+### Production Single-Origin Serving
+
+When `NODE_ENV=production` and `client/dist/index.html` is present, Express (`server/src/app.ts`) serves both the API and the compiled React SPA from a single origin:
+
+- `GET /health` returns HTTP `200` JSON (`{ "success": true, "message": "DevFlow API is running" }`) for platform health checks, alongside `GET /api/v1/health` and `GET /api/v1/ready`.
+- All `/api/v1/*` endpoints execute before static asset serving, and unknown `/api/*` routes return JSON `404` (`NOT_FOUND`).
+- Static frontend bundles are served from `client/dist` (`express.static`), with an SPA fallback (`app.get('*')`) returning `client/dist/index.html` so React Router routes (`/login`, `/dashboard`, `/projects/:id`, `/analytics`, `/admin/users`) work directly on page reload.
 
 ---
 
@@ -310,9 +318,9 @@ In `NODE_ENV=production`, startup validation (`server/src/config/env.ts`) reject
 2. Allowlist your local IP (and production egress IPs) under Atlas **Network Access**.
 3. Set `MONGODB_URI` and `MONGODB_DB_NAME` in the root `.env`.
 4. On startup, `server/src/config/database.ts` connects with explicit timeouts (`10s` server selection/connect, `45s` socket), `retryWrites`/`retryReads`, credential-scrubbed logs, and an active `ping` check. If Atlas is unreachable, the server fails fast rather than silently falling back to a local database.
-5. Verify live database readiness via `GET /api/v1/ready`.
+5. Verify live database readiness via `GET /api/v1/ready` (or `GET /health` for liveness).
 
-For the full environment variable reference and optional offline local replica-set setup (`docker compose up -d` or `npm run dev:mongo`), see [docs/development-setup.md](docs/development-setup.md).
+*(Optional offline local development: run `docker compose up -d` or `npm run dev:mongo` to start a local `rs0` replica set without MongoDB Atlas.)*
 
 ---
 
@@ -321,14 +329,14 @@ For the full environment variable reference and optional offline local replica-s
 ## Running the Application
 
 ```bash
-# Seed idempotent local sample workspace 
+# 1. Seed idempotent local sample workspace (strictly refused in production)
 npm run seed
 
-# Start Express API 
+# 2. Start both Express API (:5000) and Vite React frontend (:5173) concurrently
 npm run dev
 
-# Build all workspaces and run production server from root
-npm run build
+# 3. Production build & single-origin startup (include devDependencies for tsc/vite when NODE_ENV=production)
+npm ci --include=dev && npm run build
 npm start
 ```
 
@@ -361,7 +369,7 @@ Integration, seed verification, and Playwright E2E suites automatically run agai
 
 All REST endpoints are versioned under `/api/v1` and documented in the hand-authored OpenAPI 3.0.3 specification at [server/src/docs/openapi.yaml](server/src/docs/openapi.yaml) (26 paths):
 
-- **Health & Readiness:** `GET /api/v1/health`, `GET /api/v1/ready`
+- **Health & Readiness:** `GET /health` (root liveness), `GET /api/v1/health`, `GET /api/v1/ready`
 - **Interactive Docs (non-production):** `GET /api/docs` (Swagger UI) and `GET /api/docs/openapi.json`
 - **Request Tracing:** Every response returns an `X-Request-Id` header.
 - **Error Envelope:** Errors return `{ "error": { "code", "message", "requestId", "details"? } }` without stack traces or internal database fields (`400`, `401`, `403`, `404`, `409`, `429`, `500`).
@@ -373,31 +381,37 @@ All REST endpoints are versioned under `/api/v1` and documented in the hand-auth
 
 ## Code0 Development Experience
 
-Code0 was used during the initial architecture and planning stage of DevFlow under an approval-gated workflow (`plan 6b28d85b18b0984e7714d934`). Because Code0's organization repository registry had zero indexed repositories for this checkout at setup time, its recorded role stayed scoped to planning and specification, while implementation, security hardening, and automated verification were carried out and validated directly against the repository.
+Code0 was used under an approval-gated workflow across two planning/review milestones: initial MVP architecture planning (`plan 6b28d85b18b0984e7714d934`) and a structured read-first quality and deployment-readiness review plan (`plan 6b2912cd18b0984e77150a51`). Because Code0's organization repository registry had zero indexed repositories for this checkout at setup time, its recorded role stayed scoped to architecture planning, security design review, and verification checklists, while code implementation, hardening, and test execution were performed and verified independently against the repository.
 
-1. **Modular Monolith & Unified Work-Item Schema**
+1. **Modular Monolith & Unified Work-Item Schema (`plan 6b28d85b18b0984e7714d934`)**
    - *Task:* Define workspace boundaries (`shared/`, `server/`, `client/`) and core Mongoose models.
-   - *Code0 Assistance:* Recommended unifying Tasks and Bugs into one `WorkItem` schema with compound indexes and replica-set transaction scopes instead of duplicating models.
-   - *Independent Verification:* Implemented all seven Mongoose 9 models, validated shared types (`npm run typecheck`), and tested cross-project isolation and transactions (`npm run test:integration`).
-   - *Outcome:* Cohesive domain contracts with 92.70% line coverage on `shared/`.
+   - *Code0 Contribution:* Recommended a three-workspace TypeScript monolith and unifying Tasks and Bugs into one discriminated `WorkItem` schema with compound indexes and replica-set transaction scopes.
+   - *What I Independently Verified:* Implemented all seven Mongoose 9 models, validated shared contracts via `npm run typecheck`, and verified cross-project isolation and transactions via `npm run test:integration`.
+   - *Final Outcome:* Cohesive domain contracts with `92.70%` line coverage on `shared/`.
 
-2. **Authentication, Rotating Sessions & RBAC Matrix**
-   - *Task:* Specify cookie-based session security and server-side role enforcement.
-   - *Code0 Assistance:* Outlined `HttpOnly` cookie sessions (no `localStorage` tokens), hashed rotating refresh tokens with reuse detection, and centralized backend RBAC.
-   - *Independent Verification:* Implemented cookie auth, `tokenFamily` revocation, `User.tokenVersion` instant revocation, `originCheckMiddleware`, and negative RBAC/IDOR tests via `npm run test:integration` and `npm run test:e2e`.
-   - *Outcome:* Verified security controls with 91.10% server line coverage.
+2. **Authentication, Rotating Sessions & RBAC Matrix (`plan 6b28d85b18b0984e7714d934`)**
+   - *Task:* Design secure session management and server-side role enforcement without `localStorage` tokens.
+   - *Code0 Contribution:* Proposed short-lived access JWTs kept out of `localStorage` (in-memory access JWT in the original plan) paired with hashed opaque rotating refresh tokens in `HttpOnly`, `SameSite` cookies, reuse-detection family revocation, and centralized backend RBAC.
+   - *What I Independently Verified:* Hardened the session design further during implementation by moving the access JWT into an `HttpOnly` cookie as well (`devflow_access`), adding `User.tokenVersion` instant revocation on `logout-all`/suspension, adding `originCheckMiddleware` CSRF protection, and verifying negative RBAC/IDOR cases via `npm run test:integration` and `npm run test:e2e`.
+   - *Final Outcome:* Verified end-to-end authentication and authorization controls with `91.10%` server line coverage.
 
-3. **Vitest Runner Alignment & Isolated Test Databases**
-   - *Task:* Set up Windows-compatible automated tests supporting MongoDB transactions.
-   - *Code0 Assistance:* Identified Jest-only flags to avoid in favor of Vitest-native commands and strict test/dev database isolation.
-   - *Independent Verification:* Configured Vitest (`shared`, `server`, `client`) and Playwright E2E backed by `MongoMemoryReplSet` and ran every command directly.
-   - *Outcome:* Repeatable verification suite that never touches development or Atlas data.
+3. **Vitest Runner Alignment & Isolated Test Databases (`plan 6b28d85b18b0984e7714d934`)**
+   - *Task:* Establish Windows-compatible automated testing scripts supporting MongoDB replica-set transactions.
+   - *Code0 Contribution:* Flagged removing Jest-only flags (`--runInBand`) in favor of Vitest-native commands and enforcing strict separation between development and test databases.
+   - *What I Independently Verified:* Configured Vitest (`shared`, `server`, `client`) and Playwright E2E backed by isolated `MongoMemoryReplSet` databases and executed every suite directly.
+   - *Final Outcome:* Repeatable verification pipeline (`43/43` unit/UI, `9/9` integration, `1/1` E2E) that never modifies development or Atlas data.
 
-4. **OpenAPI Contract & Production-Safe Seed**
-   - *Task:* Design a single-source-of-truth API spec and safe local sample data seeding.
-   - *Code0 Assistance:* Specified hand-authored `openapi.yaml` served via Swagger UI plus strict production guards and idempotent seeding.
-   - *Independent Verification:* Authored `server/src/docs/openapi.yaml` (26 paths), validated via `npm run openapi:validate`, and verified production refusal and zero-duplicate re-runs via `npm run seed:verify`.
-   - *Outcome:* Validated API contract and repeatable local evaluation accounts.
+4. **OpenAPI Contract & Production-Safe Seed (`plan 6b28d85b18b0984e7714d934`)**
+   - *Task:* Design a validated API specification and safe local sample data seeding.
+   - *Code0 Contribution:* Specified hand-authored OpenAPI documentation served via Swagger UI plus strict production refusal guards and idempotent seed verification.
+   - *What I Independently Verified:* Authored `server/src/docs/openapi.yaml` (26 paths), validated it with `npm run openapi:validate`, and verified production refusal and zero-duplicate re-runs with `npm run seed:verify`.
+   - *Final Outcome:* Validated API contract and deterministic local evaluation accounts blocked in production.
+
+5. **Read-First Architecture, Security & Deployment Review Plan (`plan 6b2912cd18b0984e77150a51`)**
+   - *Task:* Structure a systematic pre-submission audit across backend authorization, session security, MongoDB reliability, frontend usability, testing, documentation, and production deployment.
+   - *Code0 Contribution:* Produced an 8-stage approval-gated review checklist prioritizing verified defect fixes over speculative rewrites.
+   - *What I Independently Verified:* Audited the codebase against those review areas, added React `ErrorBoundary` recovery, verified single-origin production SPA serving (`client/dist`) and `GET /health`, and re-ran the complete verification suite (`0` production vulnerabilities in `npm audit --omit=dev`).
+   - *Final Outcome:* Documented, verified production build and clean assessment submission.
 
 ---
 
@@ -420,12 +434,19 @@ A concise checklist for technical reviewers evaluating DevFlow locally.
 ### 1. Quick Start & Setup Commands
 
 ```bash
-npm install           # Configure root .env with your MongoDB Atlas URI and distinct 32+ char JWT secrets
-npm run seed          # Populate 5 local accounts, 3 projects, 16 work items 
-npm run dev           # Start Express API 
+# 1. Install workspace dependencies
+npm install
+
+# 2. Manually create root .env with your MongoDB Atlas URI and distinct 32+ char JWT secrets (see Installation and Setup above)
+
+# 3. Seed 5 local accounts, 3 projects, and 16 work items (refused in production)
+npm run seed
+
+# 4. Start both Express API (:5000) and Vite React frontend (:5173)
+npm run dev
 ```
 
-*(For offline evaluation without MongoDB Atlas, run `docker compose up -d` or `npm run dev:mongo` for a local `rs0` replica set — see [docs/development-setup.md](docs/development-setup.md).)*
+*(For offline evaluation without MongoDB Atlas, run `docker compose up -d` or `npm run dev:mongo` for a local `rs0` replica set. For production deployment hosts where `NODE_ENV=production` is set, build with `npm ci --include=dev && npm run build` and start with `npm start`.)*
 
 ### 2. Verified Test Results & Coverage
 
@@ -458,19 +479,11 @@ npm run lint && npm run typecheck && npm run test && npm run test:coverage && np
 
 ### 5. Local Evaluation Login Credentials
 
-| Name | Email | Password | Global Role | Seeded Project Scope |
-| --- | --- | --- | --- | --- |
-| **Chandrama Yadav** | `superadmin@devflow.app` | `Chandrama@12345` | **Super Admin** | Owner (`CORE`, `BILL`), Manager (`WEB`) |
-| **Anish** | `anish@devflow.app` | `Anish@12345` | User | Manager (`CORE`, `BILL`) |
-| **Anshu** | `anshu@devflow.app` | `Anshu@12345` | User | Owner (`WEB`) |
-| **Suraj** | `suraj@devflow.app` | `Suraj@12345` | User | Developer (`CORE`, `WEB`) |
-| **Riyansh** | `riyansh@devflow.app` | `Riyansh@12345` | User | Developer (`CORE`) |
-
-*(Local evaluation only — `npm run seed` refuses execution in production.)*
+See the verified 5-account table in [Test Accounts and Login Credentials](#test-accounts-and-login-credentials) above (Chandrama Yadav as `Super Admin`, plus Anish, Anshu, Suraj, and Riyansh across `Owner`, `Manager`, and `Developer` project roles — local evaluation only, blocked in production).
 
 ### 6. Architecture Overview
 
-Three npm workspaces (`shared/`, `server/`, `client/`) form a modular monolith sharing Zod 4 contracts, DTOs, RBAC rules, and the deterministic health formula. Express `/api/v1` domain services persist to 7 indexed Mongoose 9 collections using MongoDB replica-set ACID transactions (`withTransaction()`); React 18 uses TanStack Query with optimistic Kanban rollback and an application `ErrorBoundary`. Details in [docs/architecture.md](docs/architecture.md).
+Three npm workspaces (`shared/`, `server/`, `client/`) form a modular monolith sharing Zod 4 contracts, DTOs, RBAC rules, and the deterministic health formula. Express `/api/v1` domain services persist to 7 indexed Mongoose 9 collections using MongoDB replica-set ACID transactions (`withTransaction()`); in `NODE_ENV=production`, Express also serves `client/dist` with a React Router SPA fallback while keeping `/health` and `/api/*` isolated. React 18 uses TanStack Query with optimistic Kanban rollback and an application `ErrorBoundary`. Details in [docs/architecture.md](docs/architecture.md).
 
 ### 7. Known Limitations & Production-Readiness Notes
 

@@ -16,7 +16,10 @@ export function originCheckMiddleware(req: Request, _res: Response, next: NextFu
     return;
   }
 
-  if (!isAllowedOrigin(origin)) {
+  const host = req.get('host');
+  const sameOrigin = host ? origin === `${req.protocol}://${host}` : false;
+
+  if (!sameOrigin && !isAllowedOrigin(origin)) {
     next(forbidden('Cross-origin state-changing request rejected'));
     return;
   }
