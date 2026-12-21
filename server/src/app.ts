@@ -91,6 +91,24 @@ export function createApp(): Express {
   app.use(express.json({ limit: '100kb' }));
   app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 
+  app.get('/', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      message: 'DevFlow API is running',
+    });
+  });
+
+  app.get('/health', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      message: 'DevFlow API is running',
+    });
+  });
+
+  app.get('/favicon.ico', (_req, res) => {
+    res.status(204).end();
+  });
+
   app.get('/api/v1/health', (_req, res) => {
     res.status(200).json({
       status: 'ok',

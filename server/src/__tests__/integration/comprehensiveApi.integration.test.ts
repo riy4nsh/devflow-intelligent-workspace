@@ -26,6 +26,20 @@ describe('Comprehensive API, Admin, Edge-Cases, and Seed Integration', () => {
   });
 
   it('serves health, readiness, OpenAPI JSON, validation errors, and 404 responses', async () => {
+    const rootGet = await request(ctx.app).get('/');
+    expect(rootGet.status).toBe(200);
+    expect(rootGet.body).toEqual({ success: true, message: 'DevFlow API is running' });
+
+    const rootHead = await request(ctx.app).head('/');
+    expect(rootHead.status).toBe(200);
+
+    const rootHealth = await request(ctx.app).get('/health');
+    expect(rootHealth.status).toBe(200);
+    expect(rootHealth.body).toEqual({ success: true, message: 'DevFlow API is running' });
+
+    const favicon = await request(ctx.app).get('/favicon.ico');
+    expect(favicon.status).toBe(204);
+
     const health = await request(ctx.app).get('/api/v1/health');
     expect(health.status).toBe(200);
     expect(health.body.status).toBe('ok');
