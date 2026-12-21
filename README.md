@@ -13,7 +13,6 @@
     <img src="https://img.shields.io/badge/TypeScript-5.7-0f172a?style=flat-square&logo=typescript&logoColor=3178C6" alt="TypeScript 5.7" />
     <img src="https://img.shields.io/badge/Express-4.21-0f172a?style=flat-square&logo=express&logoColor=ffffff" alt="Express 4" />
     <img src="https://img.shields.io/badge/MongoDB_Atlas-Mongoose_9-0f172a?style=flat-square&logo=mongodb&logoColor=47A248" alt="MongoDB Atlas" />
-    <img src="https://img.shields.io/badge/Tests-53_Verified-059669?style=flat-square" alt="53 Verified Tests" />
     <img src="https://img.shields.io/badge/Prod_Audit-0_Vulnerabilities-059669?style=flat-square" alt="0 Vulnerabilities" />
   </p>
   <p>
@@ -135,16 +134,6 @@ flowchart TB
     Shared -.->|"Contracts & Validation"| Client
     Shared -.->|"Permissions & Schemas"| Auth
     Shared -.->|"Health Formula & DTOs"| Services
-```
-
-```text
-.
-├── shared/     # Constants, DTO types, Zod 4 schemas, RBAC matrix, project health calculator
-├── server/     # Express /api/v1 API, Mongoose 9 models, security middleware, OpenAPI, seed
-├── client/     # React + Vite SPA, Kanban board, Recharts dashboards, 3D avatars, ErrorBoundary
-├── e2e/        # Playwright end-to-end test suite
-├── scripts/    # Local replica-set helper and isolated E2E runner
-└── docs/       # architecture.md, development-setup.md, and visual assets
 ```
 
 ### Deterministic Project Health Formula
@@ -332,10 +321,10 @@ For the full environment variable reference and optional offline local replica-s
 ## Running the Application
 
 ```bash
-# Seed idempotent local sample workspace (refused in production)
+# Seed idempotent local sample workspace 
 npm run seed
 
-# Start Express API (port 5000) and Vite client (port 5173)
+# Start Express API 
 npm run dev
 
 # Build all workspaces and run production server from root
@@ -431,10 +420,9 @@ A concise checklist for technical reviewers evaluating DevFlow locally.
 ### 1. Quick Start & Setup Commands
 
 ```bash
-npm install
-# Configure root .env with your MongoDB Atlas URI and distinct 32+ char JWT secrets
-npm run seed          # Populate 5 local accounts, 3 projects, 16 work items (refused in production)
-npm run dev           # Start Express API (:5000) + Vite client (:5173)
+npm install           # Configure root .env with your MongoDB Atlas URI and distinct 32+ char JWT secrets
+npm run seed          # Populate 5 local accounts, 3 projects, 16 work items 
+npm run dev           # Start Express API 
 ```
 
 *(For offline evaluation without MongoDB Atlas, run `docker compose up -d` or `npm run dev:mongo` for a local `rs0` replica set — see [docs/development-setup.md](docs/development-setup.md).)*
